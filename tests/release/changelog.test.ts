@@ -120,6 +120,80 @@ describe('generateChangelog', () => {
     expect(changelog).not.toContain('Detailed body text.')
   })
 
+  it('should include body for breaking changes when enabled, between the entry and the footer quote', () => {
+    const commits = [
+      makeCommit({
+        type: 'feat',
+        breaking: true,
+        description: 'new auth flow',
+        hash: 'aaa1111',
+        body: 'Tokens are now issued per session.',
+        footers: [{ key: 'BREAKING CHANGE', value: 'Old tokens are rejected.' }],
+      }),
+    ]
+    const changelog = generateChangelog(commits, DEFAULT_RULES, { includeBody: true })
+    expect(changelog).toBe('### 💥 Breaking Changes\n\n- new auth flow (aaa1111)\n  Tokens are now issued per session.\n\n  > Old tokens are rejected.')
+  })
+
+  it('should not include body for breaking changes when disabled', () => {
+    const commits = [makeCommit({ type: 'feat', breaking: true, description: 'new auth flow', body: 'Tokens are now issued per session.' })]
+    const changelog = generateChangelog(commits, DEFAULT_RULES, { includeBody: false })
+    expect(changelog).not.toContain('Tokens are now issued per session.')
+  })
+
+  it('should end with a Full Changelog link when a compare URL is given', () => {
+    const commits = [makeCommit({ type: 'fix', description: 'fix crash', hash: 'bbb2222' })]
+    const changelog = generateChangelog(commits, DEFAULT_RULES, { compareUrl: 'https://github.com/o/r/compare/v1.0.0...v1.0.1' })
+    expect(changelog).toBe('### 🐛 Bug Fixes\n\n- fix crash (bbb2222)\n\n**Full Changelog**: https://github.com/o/r/compare/v1.0.0...v1.0.1')
+  })
+
+  it('should return only the Full Changelog link when there are no conventional commits', () => {
+    const changelog = generateChangelog([], DEFAULT_RULES, { compareUrl: 'https://github.com/o/r/compare/v1.0.0...v1.0.1' })
+    expect(changelog).toBe('**Full Changelog**: https://github.com/o/r/compare/v1.0.0...v1.0.1')
+  })
+
+  it('should omit the Full Changelog link without a compare URL', () => {
+    const changelog = generateChangelog([makeCommit({ type: 'fix' })], DEFAULT_RULES)
+    expect(changelog).not.toContain('Full Changelog')
+  })
+
+  it('should list unmapped types and non-conventional commits after the rule sections and before the compare link', () => {
+    const commits = [makeCommit({ type: 'wip', scope: 'ui', description: 'half a page', hash: 'ccc3333' }), makeCommit({ type: 'fix', description: 'fix crash', hash: 'bbb2222' })]
+    const changelog = generateChangelog(commits, DEFAULT_RULES, {
+      otherSectionTitle: 'Other',
+      nonConventionalCommits: [{ subject: 'Update readme', hash: 'ddd4444555' }],
+      repositoryUrl: 'https://github.com/o/r',
+      compareUrl: 'https://github.com/o/r/compare/v1.0.0...v1.0.1',
+    })
+    expect(changelog).toBe(
+      [
+        '### 🐛 Bug Fixes\n',
+        '- fix crash ([bbb2222](https://github.com/o/r/commit/bbb2222))\n',
+        '### Other\n',
+        '- **ui:** half a page ([ccc3333](https://github.com/o/r/commit/ccc3333))',
+        '- Update readme ([ddd4444](https://github.com/o/r/commit/ddd4444555))\n',
+        '**Full Changelog**: https://github.com/o/r/compare/v1.0.0...v1.0.1',
+      ].join('\n')
+    )
+  })
+
+  it('should list only non-conventional commits when there is nothing else', () => {
+    const changelog = generateChangelog([], DEFAULT_RULES, { otherSectionTitle: 'Other', nonConventionalCommits: [{ subject: 'Update readme', hash: 'ddd4444' }] })
+    expect(changelog).toBe('### Other\n\n- Update readme (ddd4444)')
+  })
+
+  it('should list a breaking commit with an unmapped type only under Breaking Changes', () => {
+    const commits = [makeCommit({ type: 'wip', breaking: true, description: 'drop v1', hash: 'eee5555' })]
+    const changelog = generateChangelog(commits, DEFAULT_RULES, { otherSectionTitle: 'Other' })
+    expect(changelog).toBe('### 💥 Breaking Changes\n\n- drop v1 (eee5555)')
+  })
+
+  it('should ignore non-conventional commits when the section title is empty', () => {
+    const nonConventionalCommits = [{ subject: 'Update readme', hash: 'ddd4444' }]
+    expect(generateChangelog([makeCommit({ type: 'wip' })], DEFAULT_RULES, { otherSectionTitle: '', nonConventionalCommits })).toBe('')
+    expect(generateChangelog([], DEFAULT_RULES, { nonConventionalCommits })).toBe('')
+  })
+
   it('should order sections by rule definition order', () => {
     const commits = [makeCommit({ type: 'fix', description: 'fix bug' }), makeCommit({ type: 'feat', description: 'new feature' })]
     const changelog = generateChangelog(commits, DEFAULT_RULES)

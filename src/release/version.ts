@@ -19,8 +19,9 @@ export function calculateVersion(options: {
   initialVersion: string
   prerelease: boolean
   prereleaseSuffix: string
+  bumpMinorPreMajor?: boolean
 }): VersionResult {
-  const { previousTag, prefix, bump, defaultBump, initialVersion, prerelease, prereleaseSuffix } = options
+  const { previousTag, prefix, bump, defaultBump, initialVersion, prerelease, prereleaseSuffix, bumpMinorPreMajor = false } = options
 
   // Determine the effective bump
   let effectiveBump: BumpType
@@ -30,7 +31,7 @@ export function calculateVersion(options: {
       return {
         version: '',
         tag: '',
-        previousVersion: previousTag ? stripPrefix(previousTag, prefix) : null,
+        previousVersion: previousTag ? stripLeadingV(stripPrefix(previousTag, prefix)) : null,
         previousTag,
         bump: 'none',
         isInitial: false,
@@ -43,7 +44,11 @@ export function calculateVersion(options: {
 
   // Handle initial version (no previous tags)
   if (!previousTag) {
-    const version = initialVersion
+    // semver.valid() also accepts "v0.1.0" — use its normalized form so the prefix isn't doubled
+    const version = semver.valid(initialVersion)
+    if (!version) {
+      throw new Error(`Invalid initial version "${initialVersion}". Must be a valid semver string (e.g. "0.1.0").`)
+    }
     const tag = `${prefix}${version}`
 
     if (prerelease && prereleaseSuffix) {
@@ -74,6 +79,10 @@ export function calculateVersion(options: {
 
   if (!parsed) {
     throw new Error(`Could not parse previous version "${previousVersion}" from tag "${previousTag}".`)
+  }
+
+  if (bumpMinorPreMajor && parsed.major === 0 && effectiveBump === 'major') {
+    effectiveBump = 'minor'
   }
 
   // Calculate next version
@@ -108,10 +117,42 @@ export function calculateVersion(options: {
   return {
     version: nextVersion,
     tag: `${prefix}${nextVersion}`,
-    previousVersion,
+    previousVersion: stripLeadingV(previousVersion),
     previousTag,
     bump: effectiveBump,
     isInitial: false,
+  }
+}
+
+/**
+ * Whether going from `previousVersion` to `nextVersion` releases a new major version.
+ * A prerelease becoming stable also counts when its major is higher than that of
+ * `highestStableVersion` (or than 0 without one): that major has no stable release yet.
+ * False without a previous version.
+ */
+export function isNewMajor(previousVersion: string, nextVersion: string, highestStableVersion: string | null): boolean {
+  const previous = semver.parse(previousVersion)
+  const next = semver.parse(nextVersion)
+  if (!previous || !next) return false
+  if (next.major > previous.major) return true
+  const promoted = previous.prerelease.length > 0 && next.prerelease.length === 0
+  return promoted && next.major > (semver.parse(highestStableVersion)?.major ?? 0)
+}
+
+/**
+ * Split a version into its components for use as action outputs.
+ * `prerelease` is the joined prerelease identifiers (e.g. "beta.1"), or "" for a stable version.
+ */
+export function versionComponents(version: string): { major: string; minor: string; patch: string; prerelease: string } {
+  const parsed = semver.parse(version)
+  if (!parsed) {
+    throw new Error(`Could not parse version "${version}".`)
+  }
+  return {
+    major: String(parsed.major),
+    minor: String(parsed.minor),
+    patch: String(parsed.patch),
+    prerelease: parsed.prerelease.join('.'),
   }
 }
 
@@ -123,6 +164,14 @@ export function stripPrefix(tag: string, prefix: string): string {
     return tag.slice(prefix.length)
   }
   return tag
+}
+
+/**
+ * Drop the leading `v` of a version. With an empty prefix a tag's version is its whole
+ * name, so this applies where a version is shown; `TagInfo.version` itself keeps the `v`.
+ */
+export function stripLeadingV(version: string): string {
+  return version.replace(/^v/, '')
 }
 
 /**

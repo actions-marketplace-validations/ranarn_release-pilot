@@ -25,6 +25,20 @@ export interface ConventionalCommit {
   hash: string
 }
 
+/** A commit as read from git. */
+export interface CommitMessage {
+  message: string
+  hash: string
+}
+
+/** A commit that does not follow Conventional Commits, as listed in a changelog. */
+export interface NonConventionalCommit {
+  /** The subject line, without a trailing squash PR number. */
+  subject: string
+  /** The commit SHA. */
+  hash: string
+}
+
 /** A footer entry from a conventional commit. */
 export interface Footer {
   key: string
@@ -78,8 +92,38 @@ export interface ActionConfig {
   dryRun: boolean
   customRules: ReleaseRule[]
   includeBodyInChangelog: boolean
+  /** Title of the changelog section for commits no other section covers; empty disables it. */
+  changelogOtherSection: string
+  /** Collapse dependency updates into one changelog line per package; undefined when the input is unset. */
+  groupDependencyUpdates: boolean | undefined
+  /** Keep one draft release covering every change since the last published release. */
+  rollingDraft: boolean
+  /** Below 1.0.0, turn major bumps (e.g. breaking changes) into minor bumps. */
+  bumpMinorPreMajor: boolean
+  /** When false, fail before tagging instead of releasing a new major version. */
+  allowMajor: boolean
   /** Create/update a floating major version tag (e.g., v2 → latest v2.x.x). */
   majorTag: boolean
   /** Create/update a floating minor version tag (e.g., v2.3 → latest v2.3.x). */
   minorTag: boolean
+  /** Newline-separated glob patterns of files to upload to the GitHub Release. */
+  releaseFiles: string
+}
+
+/** A GitHub Release as listed, for selecting the rolling draft and its baseline. */
+export interface ReleaseSummary {
+  id: number
+  tag: string
+  draft: boolean
+  prerelease: boolean
+  body: string
+}
+
+/** A GitHub Release as needed to upload assets and publish it. */
+export interface ReleaseInfo {
+  id: number
+  draft: boolean
+  htmlUrl: string
+  /** RFC 6570 URL template for asset uploads, as returned by the API. */
+  uploadUrl: string
 }
